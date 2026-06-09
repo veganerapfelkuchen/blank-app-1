@@ -2,36 +2,36 @@ import io
 import urllib.error
 import urllib.request
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
 st.title("Berkeley Earth Temperature Data")
 st.write(
-    "This app imports global temperature data from Berkeley Earth and plots it on a time-based x-axis. "
+    "This app imports global temperature data from Berkeley Earth and plots yearly averages. "
     "If the fetch fails, a built-in sample dataset is shown instead."
 )
 
 DATA_URL = "https://berkeleyearth.lbl.gov/auto/Global/Land_and_Ocean_summary.txt"
 
-SAMPLE_DATA = """% Sample Berkeley Earth format
-1970 1 1970.0417 0.12 0.05 0.09
-1970 2 1970.1250 0.10 0.03 0.09
-1970 3 1970.2083 0.09 0.02 0.08
-1970 4 1970.2917 0.08 0.01 0.08
-1970 5 1970.3750 0.11 0.04 0.09
-1970 6 1970.4583 0.14 0.07 0.10
-1970 7 1970.5417 0.16 0.09 0.10
-1970 8 1970.6250 0.15 0.08 0.10
-1970 9 1970.7083 0.13 0.06 0.09
-1970 10 1970.7917 0.11 0.04 0.09
-1970 11 1970.8750 0.09 0.02 0.08
-1970 12 1970.9583 0.10 0.03 0.08
-"""
+import math
 
 try:
     cache_decorator = st.cache_data
 except AttributeError:
     cache_decorator = st.cache
+
+
+def generate_sample_data() -> str:
+    lines = ["% Sample Berkeley Earth format"]
+    for year in range(1970, 2021):
+        for month in range(1, 13):
+            month_decimal = year + (month - 0.5) / 12.0
+            temperature = 13.0 + (year - 1970) * 0.04 + 0.5 * math.sin((month - 1) / 12.0 * 2 * math.pi)
+            lines.append(
+                f"{year} {month} {month_decimal:.4f} {temperature:.2f} 0.00 0.10"
+            )
+    return "\n".join(lines)
 
 @cache_decorator
 def load_berkeley_earth(url: str) -> pd.DataFrame:
@@ -43,7 +43,7 @@ def load_berkeley_earth(url: str) -> pd.DataFrame:
         st.sidebar.warning(
             "Could not load remote Berkeley Earth data. Using built-in sample data instead."
         )
-        raw_text = SAMPLE_DATA
+        raw_text = generate_sample_data()
 
     lines = [line for line in raw_text.splitlines() if line and not line.startswith("%")]
     if not lines:
@@ -82,14 +82,18 @@ st.header("Global Land + Ocean Temperature")
 
 try:
     df = load_berkeley_earth(DATA_URL)
-    year_data = (
-        df.groupby("Year", as_index=False)["Monthly_Mean"]
-        .mean()
-        .rename(columns={"Monthly_Mean": "Average_Temperature"})
-    )
-    year_data = year_data.set_index("Year")
 
-    st.line_chart(year_data)
+    chart = alt.Chart(df).mark_line(point=True).encode(
+        x=alt.X(
+            "Date:T",
+            title="Year",
+            axis=alt.Axis(format="%Y", tickMinStep=1),
+        ),
+        y=alt.Y("Monthly_Mean:Q", title="Temperature (°C)"),
+        tooltip=["Year", "Month", "Monthly_Mean"],
+    ).properties(width=700, height=400)
+
+    st.altair_chart(chart, use_container_width=True)
 
     if st.checkbox("Show raw data sample"):
         st.dataframe(df.head(50))
